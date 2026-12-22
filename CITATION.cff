@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use this dataset, please cite it as below."
+type: dataset
+title: "India and New Zealand FTA: tariff commitments, line by line"
+version: "1.0"
+authors:
+  - family-names: Yadav
+    given-names: Anil
+    affiliation: RAOSCAFF
+  - name: RAOSCAFF
+    website: "https://raoscaff.com"
+url: "https://raoscaff.com/trade/india-new-zealand"
+repository-code: "https://github.com/raoscaff-png/india-nz-fta-tariff"
+license: CC-BY-4.0
+date-released: 2026-12-22
+keywords:
+  - India
+  - New Zealand
+  - free trade agreement
+  - tariff schedule
+  - customs duty
+  - trade policy
+  - open data
+abstract: "Every tariff commitment in the New Zealand and India Free Trade Agreement, in force 20 October 2026: India's 12,453 lines at HS 8 digits with base rate, staging category, end treatment and date, and New Zealand's 97 chapters. Built from the official MFAT schedules by a reproducible script and checked by a validator proven by mutation."
