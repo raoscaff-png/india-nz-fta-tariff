@@ -31,8 +31,10 @@ Compiled by Anil Yadav and RAOSCAFF from the agreement text published by the New
 | `data-dictionary.md` | Every column, its meaning and allowed values |
 | `sources.csv` | The three official PDFs, their URLs, licence and checksums |
 | `scripts/download.sh` | Fetches the PDFs from MFAT and checks their checksums |
-| `scripts/build.py` | Rebuilds both CSVs from the PDFs (needs `pdftotext`) |
+| `scripts/build.py` | Rebuilds both CSVs: `uv run --with-requirements requirements.txt scripts/build.py` (needs `pdftotext`) |
 | `scripts/validate.py` | Fails on any row that breaks the contract below |
+| `scripts/crosscheck.py` | Compares every row with a second, independent reading of the PDF |
+| `scripts/prove_checks.py` | Breaks the data on purpose and requires the validator to fail |
 | `MUTATION-LOG.txt` | Proof that every check catches the fault it is written for |
 | `SAMPLE-20-FOR-RECHECK.csv` | 20 random rows, each linked to its page in the PDF |
 
@@ -43,12 +45,15 @@ Compiled by Anil Yadav and RAOSCAFF from the agreement text published by the New
 - Every one of India's lines 1 to 12,453 is present, once, with contiguous sub-items.
 - Every HS code has 8 digits.
 - Every staging category is one Annex 2A defines; every unit is one the schedule uses.
-- Base rate equals BCD + AIDC + Health Cess + SWS wherever all are numbers (94% of rows; the rest are compound duties such as "25% or Rs. 600/kg, whichever is higher", kept as written).
-- Each staging category carries one outcome and date, and key dates match Annex 2A.
+- Base rate equals BCD + AIDC + Health Cess + SWS wherever all are numbers (94% of rows; the rest carry specific or compound duties such as "25% or Rs. 600/kg, whichever is higher", kept as written).
+- No words sit in a number column, and every compound duty is complete.
+- Each staging category carries one outcome and date, and those dates match Annex 2A.
 - All 97 New Zealand chapters are present and duty free.
 - The source PDFs match the checksums recorded at build time.
 
-Each check was proven by breaking one row and confirming exit 1 (`MUTATION-LOG.txt`). Twenty random rows were found on their stated PDF page by a second, independent text extraction.
+Each check was proven by breaking one row and confirming exit 1 (`MUTATION-LOG.txt`).
+
+Every row of India's schedule was also compared, column by column, with a second reading of the PDF by a different tool (`scripts/crosscheck.py`). They agree on all but 7 rows, where the second reading puts wrapped words in the wrong column. Those 7 were checked by eye, are listed in the script, and hold the same words in both readings. That comparison is what found the errors corrected in version 1.1 (`CHANGELOG.md`).
 
 ## Limits
 
@@ -59,7 +64,7 @@ Each check was proven by breaking one row and confirming exit 1 (`MUTATION-LOG.t
 
 ## How to cite
 
-Yadav, Anil and RAOSCAFF (2026). *India and New Zealand FTA: tariff commitments, line by line*, version 1.0. RAOSCAFF. DOI to follow.
+Yadav, Anil and RAOSCAFF (2026). *India and New Zealand FTA: tariff commitments, line by line*, version 1.1. RAOSCAFF. https://github.com/raoscaff-png/india-nz-fta-tariff
 
 See `CITATION.cff`.
 
@@ -69,4 +74,4 @@ The compilation is licensed under [CC BY 4.0](https://creativecommons.org/licens
 
 The source schedules are Crown copyright, licensed by MFAT under CC BY 4.0. Attribute them to the Crown, as the Ministry's copyright page asks.
 
-More on this corridor: [India and New Zealand Corridor Brief](https://raoscaff.com/trade/india-new-zealand?src=gh-data-india-nz-fta-tariff) · [RAOSCAFF](https://raoscaff.com?src=gh-data-india-nz-fta-tariff)
+More on this corridor: [India and New Zealand Corridor Brief](https://raoscaff.com/trade/india-new-zealand?src=gh-data-india-nz-fta-tariff) · [New Zealand and UAE CEPA tariff dataset](https://github.com/raoscaff-png/nz-uae-cepa-tariff) · [RAOSCAFF](https://raoscaff.com?src=gh-data-india-nz-fta-tariff)

@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this dataset, please cite it as below."
 type: dataset
 title: "India and New Zealand FTA: tariff commitments, line by line"
-version: "1.0"
+version: "1.1"
 authors:
   - family-names: Yadav
     given-names: Anil

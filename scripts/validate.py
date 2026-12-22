@@ -8,15 +8,17 @@ lines 1 to 12453 (Appendix 2A-1, as published by MFAT).
 import csv, hashlib, re, sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent
 LAST_S_NO = 12453
 STAGING = {
     "EIF", "E3", "E5", "E5 (EIF+5)", "E7", "E10",
     "R0 to 2.5% End Duty", "R3 to 50% (EIF+5)", "R5 to 50%", "R5 to 50% (EIF+5)", "R10 to 50%",
     "Wine", "TRQ - Apples", "TRQ - Kiwifruit", "TRQ - Albumins", "TRQ - Mānuka Honey", "EXC",
 }
-UNITS = {"KG", "Pieces/Items", "Square Metre", "Cubic Meter", "Metres", "Pairs", "Litres", "Metric Ton", "Carat", "Thousands of Pieces/Items", "1000 KWh", "GRM"}
+UNITS = {"KG", "Pieces/Items", "Square Metre", "Cubic Meter", "Metres", "Pairs", "Litres", "Metric Ton", "Carat", "Thousands of Pieces/Items", "1000 KWh", "GRM Fissile Isotope"}
 NUM = re.compile(r"^\d+(\.\d+)?$")
+# "25% or Rs. 600/kg, whichever is higher" or a flat "Rs 35 per kg". "whicheve ris" is the source's own typo.
+COMPOUND = re.compile(r"(which ?ever is|whicheve ris) (higher|highest|lower)$|^R[se]\.? ?[\d.]+ [Pp]er (kg|tonne|1000 KWh)$")
 fails = []
 
 
@@ -43,6 +45,16 @@ for r in rows:
         fail(f"{where}: empty description")
     if not (1 <= int(r["page"]) <= 786):
         fail(f"{where}: page {r['page']} outside the 786-page source")
+    for k in ("aidc", "health_cess"):
+        if not NUM.match(r[k]):
+            fail(f"{where}: {k} {r[k]!r} is not a number")
+    if not NUM.match(r["sws"]) and r["sws"] not in ("10% of applicable MFN rate", "10 paise per tonne"):
+        fail(f"{where}: sws {r['sws']!r} not recognised")
+    for k in ("bcd", "base_rate"):
+        if not NUM.match(r[k]) and not COMPOUND.search(r[k]):
+            fail(f"{where}: {k} {r[k]!r} is neither a number nor a complete compound duty")
+    if r["remarks"].startswith("("):
+        fail(f"{where}: remark {r['remarks']!r} looks like part of a staging category")
     parts = [r[k] for k in ("bcd", "aidc", "health_cess", "sws")]
     if all(NUM.match(p) for p in parts) and NUM.match(r["base_rate"]):
         if abs(sum(map(float, parts)) - float(r["base_rate"])) > 0.051:
@@ -87,8 +99,14 @@ for r in rows:
 for k, v in pairs.items():
     if len(v) != 1:
         fail(f"India: staging category {k!r} has {len(v)} different outcomes")
-for k, expect in {"EIF": ("duty free", "2026-10-20"), "E5": ("duty free", "2030-01-01"), "E10": ("duty free", "2035-01-01"),
-                  "R5 to 50%": ("50% of base rate", "2030-01-01"), "EXC": ("excluded from any commitment", "")}.items():
+OUTCOMES = {
+    "EIF": ("duty free", "2026-10-20"), "E3": ("duty free", "2028-01-01"), "E5": ("duty free", "2030-01-01"),
+    "E5 (EIF+5)": ("duty free", "2035-01-01"), "E7": ("duty free", "2032-01-01"), "E10": ("duty free", "2035-01-01"),
+    "R0 to 2.5% End Duty": ("2.5%", "2026-10-20"), "R3 to 50% (EIF+5)": ("50% of base rate", "2033-01-01"),
+    "R5 to 50%": ("50% of base rate", "2030-01-01"), "R5 to 50% (EIF+5)": ("50% of base rate", "2035-01-01"),
+    "R10 to 50%": ("50% of base rate", "2035-01-01"), "EXC": ("excluded from any commitment", ""),
+}
+for k, expect in OUTCOMES.items():
     if k in pairs and pairs[k] != {expect}:
         fail(f"India: {k} should end at {expect}, data says {pairs[k]}")
 for r in nz:

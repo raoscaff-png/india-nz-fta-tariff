@@ -1,42 +1,19 @@
 #!/usr/bin/env python3
-"""Build the India-New Zealand FTA tariff dataset from the official schedules.
+"""Build the India and New Zealand FTA tariff dataset from the official schedules.
 
 Source: New Zealand Ministry of Foreign Affairs and Trade, text of the
 New Zealand-India Free Trade Agreement (Crown copyright, CC BY 4.0).
-Reads source/*.pdf with pdftotext -layout and writes data/*.csv. Run
-scripts/download.sh first if source/ is empty.
+Reads the ruled table cells of India's schedule with pdfplumber, pages shared
+between workers, and writes data/*.csv.
 """
-import csv, hashlib, re, subprocess, sys
-from pathlib import Path
+import csv, hashlib, os, re, sys
+from multiprocessing import Pool
 
-ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "source"
+import pdfplumber
+from text_reading import FIELDS, INDIA_PDF, NZ_PDF, ROOT, SRC, parse_nz, text
+
 OUT = ROOT / "data"
-INDIA_PDF = SRC / "7.-Appendix-2A-1-Schedule-of-Tariff-Committments-of-India.pdf"
-NZ_PDF = SRC / "8.-Appendix-2A-2-Schedule-of-Tariff-Committments-of-New-Zealand.pdf"
-
-ROW = re.compile(r"^\s*(\d{1,5})\s+(ex-|\d{8})\s{2,}")
-FOOTER = re.compile(r"^\s*2A-[12] - (\d+)\s*$")
-HEADER = re.compile(r"^\s+HS\s{2,}")
-# Closed vocabularies. Staging names are those Annex 2A, Section B, paragraph 2
-# defines; units are the ones the schedule itself uses.
-STAGING_NAMES = ["EIF", "E3", "E5", "E5 (EIF+5)", "E7", "E10", "R0 to 2.5% End Duty", "R3 to 50% (EIF+5)",
-                 "R5 to 50%", "R5 to 50% (EIF+5)", "R10 to 50%", "Wine", "TRQ - Apples", "TRQ - Kiwifruit",
-                 "TRQ - Albumins", "TRQ - Mānuka Honey", "EXC"]
-UNIT_NAMES = ["KG", "Pieces/Items", "Square Metre", "Cubic Meter", "Metres", "Pairs", "Litres", "Metric Ton",
-              "Carat", "Thousands of Pieces/Items", "1000 KWh", "GRM"]
-CLOSED = {"unit": UNIT_NAMES, "staging_category": STAGING_NAMES}
-
-
-def join(a, b):
-    """Join wrapped text; a word broken after a slash rejoins without a space."""
-    return (a + b) if a.endswith("/") else (a + " " + b).strip()
-
-
-def fits(field, text):
-    """True if text is, or begins, an allowed value of a closed field."""
-    return field not in CLOSED or any(v.startswith(text) for v in CLOSED[field])
-
+PAGES, WORKERS = 786, min(8, os.cpu_count() or 1)
 
 # Annex 2A, Section B, paragraph 2: what each staging category ends at, and when.
 # Year 1 runs from entry into force to 31 December 2026; year N starts 1 January of 2025+N.
@@ -67,151 +44,76 @@ STAGING_RULES = {
     "EXC": ("excluded from any commitment", "", "2(n)"),
 }
 
-FIELDS = ["description", "unit", "bcd", "aidc", "health_cess", "sws", "base_rate", "staging_category", "remarks"]
+
+CANONICAL = {k.replace(" ", ""): k for k in STAGING_RULES}
 
 
-def text(pdf: Path) -> list[str]:
-    return subprocess.run(["pdftotext", "-layout", str(pdf), "-"], capture_output=True, text=True, check=True).stdout.split("\n")
+def cells(pages):
+    out = []
+    with pdfplumber.open(INDIA_PDF) as pdf:
+        for n in pages:
+            for table in pdf.pages[n - 1].extract_tables():
+                for i, row in enumerate(table):
+                    c = [re.sub(r"\s+", " ", x or "").strip() for x in row]
+                    # the 11 printed columns come out as 33 thin ones, three to a column
+                    out.append((n, i, [" ".join(x for x in c[j * 3: j * 3 + 3] if x) for j in range(11)]))
+    return out
 
 
-def chunks(line: str, start: int = 0):
-    """(position, text) for each run of text separated by 2+ spaces."""
-    for m in re.finditer(r"\S+(?: \S+)*", line[start:]):
-        yield start + m.start(), m.group(0)
+def join(a, b):
+    return a + b if a.endswith("/") else (a + " " + b).strip()
 
 
-STAGING = re.compile(r"^(EIF|EXC|E3|E5|E5 \(EIF\+5\)|E7|E10|R0 to 2\.5%|R3 to 50%|R5 to 50%|R10 to 50%|Wine|TRQ -)$")
-
-
-def split_rated(ch):
-    """Assign (position, text) chunks of a rated line to fields, reading from the right.
-
-    Returns (fields, spans) or None. The staging category is the last chunk that
-    matches STAGING; the five rate columns and the unit sit immediately left of it;
-    everything further left is the description; anything right of it is remarks.
-    """
-    idx = max((i for i, (_, t) in enumerate(ch) if STAGING.match(t)), default=None)
-    if idx is None or idx < 6:
-        return None
-    f, spans = {k: "" for k in FIELDS}, {}
-    for k, (pos, t) in zip(["unit", "bcd", "aidc", "health_cess", "sws", "base_rate", "staging_category"], ch[idx - 6: idx + 1]):
-        f[k], spans[k] = t, pos
-    if idx >= 7:
-        f["description"], spans["description"] = " ".join(t for _, t in ch[: idx - 6]), ch[0][0]
-    glued = next((u for u in UNIT_NAMES if f["unit"].startswith(u) and f["unit"][len(u):len(u) + 1].isupper()), None)
-    if glued:
-        # the PDF ran the unit into the next column's word (e.g. "GRMFissile")
-        f["description"] = (f["description"] + " " + f["unit"][len(glued):]).strip()
-        f["unit"] = glued
-    if not fits("unit", f["unit"]):
-        # a sub-item line with no unit of its own: the chunk is description
-        f["description"] = (f["description"] + " " + f["unit"]).strip()
-        spans.setdefault("description", spans["unit"])
-        f["unit"] = ""
-    if idx + 1 < len(ch):
-        f["remarks"], spans["remarks"] = " ".join(t for _, t in ch[idx + 1:]), ch[idx + 1][0]
-    return f, spans
-
-
-def parse_india(lines: list[str]) -> list[dict]:
-    rows, cur, spans, page, in_header = [], None, None, 1, False
-    for line in lines:
-        ft = FOOTER.match(line)
-        if ft:
-            # a row's wrapped text can continue on the next page, so the row stays open
-            page = int(ft.group(1)) + 1
-            continue
-        if HEADER.match(line):
-            in_header = True
-            continue
+def parse_india():
+    with Pool(WORKERS) as pool:
+        parts = pool.map(cells, [range(1 + i, PAGES + 1, WORKERS) for i in range(WORKERS)])
+    rows, page, in_header = [], 0, False
+    for n, _, v in sorted((x for part in parts for x in part), key=lambda x: x[:2]):
+        if n != page:
+            page, in_header = n, True
         if in_header:
-            if "(5+6+7+8)" in line:
-                in_header = False
+            in_header = "(5+6+7+8)" not in v[8]
             continue
-        m = ROW.match(line)
-        if m:
-            got = split_rated(list(chunks(line, m.end())))
-            if got is None:
-                raise SystemExit(f"unparsed row line on page {page}: {line.strip()[:90]}")
-            f, spans = got
-            cur = {"s_no": int(m.group(1)), "sub_item": 1, "hs8": m.group(2), "page": page, **f}
-            rows.append(cur)
+        if not any(v):
             continue
-        if cur is None or not line.strip():
-            continue
-        ch = list(chunks(line))
-        got = split_rated(ch)
-        if got is not None:
-            # an unnumbered sub-item under the same tariff line, with its own rates
-            f, spans = got
-            parent_unit = cur["unit"]
-            cur = {"s_no": cur["s_no"], "sub_item": cur["sub_item"] + 1, "hs8": cur["hs8"], "page": page, **f}
-            cur["unit"] = cur["unit"] or parent_unit
-            rows.append(cur)
-            continue
-        for p, t in ch:
-            if cur["hs8"] == "ex-" and re.fullmatch(r"\d{8}", t):
-                cur["hs8"] = "ex-" + t
-                continue
-            order = sorted(spans, key=lambda key: abs(spans[key] - p))
-            if "remarks" not in spans and p > spans["staging_category"] + 8:
-                order = ["remarks"] + order
-            # closed fields take a wrapped chunk only if it completes a real value
-            # a closed field left half-finished (e.g. "Square") claims nearby text that completes it
-            # columns shift between pages, so text continued onto a new page gets a wider reach
-            reach = 12 if cur["page"] == page else 40
-            unfinished = [key for key in order if key in CLOSED and cur[key] and cur[key] not in CLOSED[key]
-                          and fits(key, join(cur[key], t)) and abs(spans[key] - p) <= reach]
-            k = unfinished[0] if unfinished else next(key for key in order if fits(key, join(cur[key], t)))
-            cur[k] = join(cur[k], t)
+        f = dict(zip(["s_no", "hs8", *FIELDS], v))
+        if f["aidc"] and f["base_rate"]:  # a line or sub-item with its own rates
+            if f["s_no"]:
+                f["sub_item"] = 1
+            else:
+                last = rows[-1]
+                f.update(s_no=last["s_no"], hs8=last["hs8"], sub_item=last["sub_item"] + 1, unit=f["unit"] or last["unit"])
+            rows.append({**f, "page": n})
+        else:  # wrapped text, sometimes from the page before
+            for k, t in f.items():
+                if t:
+                    rows[-1][k] = join(rows[-1][k], t)
     for r in rows:
-        for k in FIELDS:
-            r[k] = re.sub(r"\s+", " ", r[k]).strip()
+        r["hs8"] = r["hs8"].replace("ex- ", "ex-")
+        r["unit"] = r["unit"].replace("/ ", "/").replace("GRMFissile", "GRM Fissile").replace("K G", "KG")
+        # narrow cells break inside a value ("E I F"), so match the category without its spacing
+        r["staging_category"] = CANONICAL[re.sub(r"\s", "", r["staging_category"]).replace("\u2013", "-")]
+        r["end_treatment"], r["end_date"], r["annex_2a_para"] = STAGING_RULES[r["staging_category"]]
+        r["source_doc"] = INDIA_PDF.name
     return rows
-
-
-def parse_nz(lines: list[str]) -> list[dict]:
-    rows, cur = [], None
-    for line in lines:
-        m = re.match(r"^\s{2,}(\d{2})\s{2,}(.+?)\s{2,}(EIF)\s*$", line)
-        if m:
-            cur = {"hs_chapter": m.group(1), "description": m.group(2).strip(), "staging_category": m.group(3)}
-            rows.append(cur)
-            continue
-        if cur and line.strip() and not FOOTER.match(line) and not line.strip().startswith(("HS Chapter", "APPENDIX", "SCHEDULE")):
-            cur["description"] = re.sub(r"\s+", " ", cur["description"] + " " + line.strip())
-        if FOOTER.match(line):
-            cur = None
-    return rows
-
-
-def sha(p: Path) -> str:
-    return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
 def main() -> int:
     OUT.mkdir(exist_ok=True)
-    india = parse_india(text(INDIA_PDF))
-    for r in india:
-        end, when, para = STAGING_RULES[r["staging_category"]]
-        r["end_treatment"], r["end_date"], r["annex_2a_para"] = end, when, para
-        r["source_doc"] = INDIA_PDF.name
-    with open(OUT / "india-schedule.csv", "w", newline="") as fh:
+    india, nz = parse_india(), parse_nz(text(NZ_PDF))
+    with open(OUT / "india-schedule.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=["s_no", "sub_item", "hs8", *FIELDS, "end_treatment", "end_date",
                                            "annex_2a_para", "source_doc", "page"])
         w.writeheader()
         w.writerows(india)
-    nz = parse_nz(text(NZ_PDF))
-    with open(OUT / "new-zealand-schedule.csv", "w", newline="") as fh:
+    with open(OUT / "new-zealand-schedule.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=["hs_chapter", "description", "staging_category", "end_treatment",
                                            "end_date", "source_doc"])
         w.writeheader()
-        for r in nz:
-            r.update(end_treatment="duty free", end_date=ENTRY_INTO_FORCE, source_doc=NZ_PDF.name)
-        w.writerows(nz)
+        w.writerows({**r, "end_treatment": "duty free", "end_date": ENTRY_INTO_FORCE, "source_doc": NZ_PDF.name} for r in nz)
     with open(OUT / "source-files.sha256", "w") as fh:
         for p in sorted(SRC.glob("*.pdf")):
-            fh.write(f"{sha(p)}  source/{p.name}\n")
+            fh.write(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  source/{p.name}\n")
     print(f"india rows {len(india)}; new zealand chapters {len(nz)}")
     return 0
 

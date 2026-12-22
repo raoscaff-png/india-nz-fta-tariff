@@ -8,7 +8,7 @@
 | `sub_item` | 1 for the line itself; 2 and up for unnumbered sub-items that carry their own rates under the same HS code |
 | `hs8` | HS code at 8 digits, as of 1 May 2025. `ex-` marks part of a line (for example `ex-04090000`, Mānuka honey) |
 | `description` | Description as printed |
-| `unit` | One of: KG, Pieces/Items, Square Metre, Cubic Meter, Metres, Pairs, Litres, Metric Ton, Carat, Thousands of Pieces/Items, 1000 KWh, GRM |
+| `unit` | One of: KG, Pieces/Items, Square Metre, Cubic Meter, Metres, Pairs, Litres, Metric Ton, Carat, Thousands of Pieces/Items, 1000 KWh, GRM Fissile Isotope |
 | `bcd` | Basic Customs Duty, in % unless written otherwise |
 | `aidc` | Agriculture Infrastructure and Development Cess, % |
 | `health_cess` | Health Cess, % |
