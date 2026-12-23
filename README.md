@@ -1,5 +1,7 @@
 # India and New Zealand FTA: tariff commitments, line by line
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25552485.svg)](https://doi.org/10.5281/zenodo.25552485)
+
 Every tariff commitment in the New Zealand and India Free Trade Agreement (in force 20 October 2026), read from the official schedules and put in one table.
 
 - **India's schedule:** 12,453 tariff lines at HS 8 digits (12,918 rows with sub-items), each with its base rate, staging category and what it ends at, and when.
@@ -64,7 +66,7 @@ Every row of India's schedule was also compared, column by column, with a second
 
 ## How to cite
 
-Yadav, Anil and RAOSCAFF (2026). *India and New Zealand FTA: tariff commitments, line by line*, version 1.1. RAOSCAFF. https://github.com/raoscaff-png/india-nz-fta-tariff
+Yadav, Anil and RAOSCAFF (2026). *India and New Zealand FTA: tariff commitments, line by line*, version 1.1. RAOSCAFF. https://doi.org/10.5281/zenodo.25552485
 
 See `CITATION.cff`.
 
